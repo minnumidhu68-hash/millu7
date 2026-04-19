@@ -455,19 +455,27 @@ async function runAutoPollingLoop() {
         })
         .where(eq(predictionsTable.id, pred.id));
 
-      const banner = won ? "🏆 *WIN!*" : "❌ *LOSS*";
+      const autoSizeBanner = sizeWon ? "✅ *SIZE WIN!*" : "❌ *SIZE LOSS*";
+      const autoCombinedBanner =
+        won && sizeWon
+          ? "🏆🏆 *DOUBLE WIN!* (Colour + Size)"
+          : won
+            ? `🏆 *WIN!* — ${autoSizeBanner}`
+            : sizeWon
+              ? `✅ *SIZE WIN!* — ❌ *Colour Loss*`
+              : "❌ *LOSS*";
       const colorCheck = won
-        ? `✅ *${pred.predColor}* was correct!`
-        : `❌ *${pred.predColor}* was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
+        ? `✅ *${pred.predColor}* colour was correct!`
+        : `❌ *${pred.predColor}* colour was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
       const autoSizeIcon = actualResult.size === "Big" ? "🔼" : "🔽";
       const autoPredSizeIcon = pred.predSize === "Big" ? "🔼" : "🔽";
       const sizeCheck = sizeWon
-        ? `✅ *${pred.predSize ?? "—"}* size was correct!`
+        ? `✅ *${pred.predSize ?? "—"}* size was correct! 🎉`
         : `❌ *${pred.predSize ?? "—"}* size was wrong. Result: ${autoSizeIcon} *${actualResult.size}*`;
 
       let msg =
         `🤖 _Auto-detected!_\n\n` +
-        `${banner} — ${levelBadge(pred.level)}\n` +
+        `${autoCombinedBanner} — ${levelBadge(pred.level)}\n` +
         `━━━━━━━━━━━━━━━━━━\n\n` +
         `🎲 *Result:* \`${actualNum}\` ${colorEmoji(actualResult.color)} *${actualResult.color}* | ${autoSizeIcon} *${actualResult.size}*\n` +
         `🎯 *Prediction:* ${colorEmoji(pred.predColor as WingoColor)} *${pred.predColor}* | ${autoPredSizeIcon} *${pred.predSize ?? "—"}* #${pred.predNumber}\n` +
@@ -577,18 +585,27 @@ async function handleResult(
     .where(eq(predictionsTable.id, pred.id));
 
   const thisBet = martingale(settings.baseBet, pred.level);
-  const banner = won ? "🏆 *WIN!*" : "❌ *LOSS*";
+  const colorBanner = won ? "🏆 *COLOR WIN!*" : "❌ *COLOR LOSS*";
+  const sizeBanner = sizeWon ? "✅ *SIZE WIN!*" : "❌ *SIZE LOSS*";
+  const combinedBanner =
+    won && sizeWon
+      ? "🏆🏆 *DOUBLE WIN!* (Colour + Size)"
+      : won
+        ? `🏆 *WIN!* — ${sizeBanner}`
+        : sizeWon
+          ? `✅ *SIZE WIN!* — ❌ *Colour Loss*`
+          : "❌ *LOSS*";
   const colorCheck = won
-    ? `✅ *${pred.predColor}* was correct!`
-    : `❌ *${pred.predColor}* was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
+    ? `✅ *${pred.predColor}* colour was correct!`
+    : `❌ *${pred.predColor}* colour was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
   const sizeIcon = actualResult.size === "Big" ? "🔼" : "🔽";
   const predSizeIcon = pred.predSize === "Big" ? "🔼" : "🔽";
   const sizeCheck = sizeWon
-    ? `✅ *${pred.predSize ?? "—"}* size was correct!`
+    ? `✅ *${pred.predSize ?? "—"}* size was correct! 🎉`
     : `❌ *${pred.predSize ?? "—"}* size was wrong. Result: ${sizeIcon} *${actualResult.size}*`;
 
   let msg =
-    `${banner} — ${levelBadge(pred.level)}\n` +
+    `${combinedBanner} — ${levelBadge(pred.level)}\n` +
     `━━━━━━━━━━━━━━━━━━\n\n` +
     `🎲 *Result:* \`${actualNum}\` ${colorEmoji(actualResult.color)} *${actualResult.color}* | ${sizeIcon} *${actualResult.size}*\n` +
     `🎯 *Prediction:* ${colorEmoji(pred.predColor as WingoColor)} *${pred.predColor}* | ${predSizeIcon} *${pred.predSize ?? "—"}* #${pred.predNumber}\n` +

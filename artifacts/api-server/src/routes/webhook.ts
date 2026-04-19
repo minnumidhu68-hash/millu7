@@ -109,19 +109,27 @@ router.post("/webhook/result", async (req, res) => {
       .where(eq(predictionsTable.id, pred.id));
 
     const thisBet = martingale(settings.baseBet, pred.level);
-    const banner = won ? "🏆 *WIN!*" : "❌ *LOSS*";
+    const sizeBanner = sizeWon ? "✅ *SIZE WIN!*" : "❌ *SIZE LOSS*";
+    const combinedBanner =
+      won && sizeWon
+        ? "🏆🏆 *DOUBLE WIN!* (Colour + Size)"
+        : won
+          ? `🏆 *WIN!* — ${sizeBanner}`
+          : sizeWon
+            ? `✅ *SIZE WIN!* — ❌ *Colour Loss*`
+            : "❌ *LOSS*";
     const colorCheck = won
-      ? `✅ *${pred.predColor}* was correct!`
-      : `❌ *${pred.predColor}* was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
+      ? `✅ *${pred.predColor}* colour was correct!`
+      : `❌ *${pred.predColor}* colour was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
     const webhookSizeIcon = actualResult.size === "Big" ? "🔼" : "🔽";
     const webhookPredSizeIcon = pred.predSize === "Big" ? "🔼" : "🔽";
     const sizeCheck = sizeWon
-      ? `✅ *${pred.predSize ?? "—"}* size was correct!`
+      ? `✅ *${pred.predSize ?? "—"}* size was correct! 🎉`
       : `❌ *${pred.predSize ?? "—"}* size was wrong. Result: ${webhookSizeIcon} *${actualResult.size}*`;
 
     let msg =
       `🌐 _Browser auto-detected!_\n\n` +
-      `${banner} — ${levelBadge(pred.level)}\n` +
+      `${combinedBanner} — ${levelBadge(pred.level)}\n` +
       `━━━━━━━━━━━━━━━━━━\n\n` +
       `🎲 *Result:* \`${num}\` ${colorEmoji(actualResult.color)} *${actualResult.color}* | ${webhookSizeIcon} *${actualResult.size}*\n` +
       `🎯 *Prediction:* ${colorEmoji(pred.predColor as any)} *${pred.predColor}* | ${webhookPredSizeIcon} *${pred.predSize ?? "—"}* #${pred.predNumber}\n` +

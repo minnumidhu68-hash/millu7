@@ -73,28 +73,33 @@ function predictSize(results: WingoResult[]): WingoSize {
 
   if (results.length < 3) {
     const streak = getSizeStreak(results);
-    return streak && streak.len >= 2 ? antiSize(lastSize) : lastSize;
+    return streak && streak.len >= 2 ? antiSize(lastSize) : antiSize(lastSize);
   }
 
   const streak = getSizeStreak(results)!;
 
+  // Strong streak — predict reversal
   if (streak.len >= 4) return antiSize(lastSize);
 
+  // Alternating pattern — continue the flip
   if (detectSizeAlternating(results)) return antiSize(lastSize);
 
+  // 3 in a row — reversal
   if (streak.len === 3) return antiSize(lastSize);
 
+  // 2 in a row — reversal
   if (streak.len === 2) return antiSize(lastSize);
 
-  const last20 = results.slice(-20);
-  const bigCnt = last20.filter((r) => r.size === "Big").length;
-  const smallCnt = last20.length - bigCnt;
-  const diff = Math.abs(bigCnt - smallCnt);
+  // Streak of 1: look at last 5 results to find short-term trend
+  const last5 = results.slice(-5);
+  const last5Big = last5.filter((r) => r.size === "Big").length;
+  const last5Small = last5.length - last5Big;
 
-  if (diff >= 4) {
-    return bigCnt < smallCnt ? "Big" : "Small";
-  }
+  // If last 5 are heavily skewed (4+), predict the underdue one
+  if (last5Big >= 4) return "Small";
+  if (last5Small >= 4) return "Big";
 
+  // Otherwise just predict opposite of last result
   return antiSize(lastSize);
 }
 
