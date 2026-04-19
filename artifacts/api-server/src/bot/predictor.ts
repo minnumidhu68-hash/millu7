@@ -45,32 +45,57 @@ function detectAlternating(results: WingoResult[]): boolean {
   return true;
 }
 
+function getSizeStreak(results: WingoResult[]): { size: WingoSize; len: number } | null {
+  if (results.length === 0) return null;
+  const lastSize = results[results.length - 1]!.size;
+  let len = 1;
+  for (let i = results.length - 2; i >= 0; i--) {
+    if (results[i]!.size === lastSize) len++;
+    else break;
+  }
+  return { size: lastSize, len };
+}
+
+function detectSizeAlternating(results: WingoResult[]): boolean {
+  if (results.length < 6) return false;
+  const last6 = results.slice(-6).map((r) => r.size);
+  for (let i = 0; i < 5; i++) {
+    if (last6[i] === last6[i + 1]) return false;
+  }
+  return true;
+}
+
 function predictSize(results: WingoResult[]): WingoSize {
+  if (results.length === 0) return "Big";
+
+  const lastSize = results[results.length - 1]!.size;
+  const antiSize = (s: WingoSize): WingoSize => (s === "Big" ? "Small" : "Big");
+
   if (results.length < 3) {
-    return results.length > 0 && results[results.length - 1]!.size === "Big"
-      ? "Small"
-      : "Big";
+    const streak = getSizeStreak(results);
+    return streak && streak.len >= 2 ? antiSize(lastSize) : lastSize;
   }
-  const last10 = results.slice(-10);
-  const bigCnt = last10.filter((r) => r.size === "Big").length;
-  const smallCnt = last10.length - bigCnt;
-  const sizeStreak = (() => {
-    const lastSize = results[results.length - 1]!.size;
-    let len = 1;
-    for (let i = results.length - 2; i >= 0; i--) {
-      if (results[i]!.size === lastSize) len++;
-      else break;
-    }
-    return { size: lastSize, len };
-  })();
-  if (sizeStreak.len >= 3) {
-    return sizeStreak.size === "Big" ? "Small" : "Big";
-  }
-  if (bigCnt !== smallCnt) {
+
+  const streak = getSizeStreak(results)!;
+
+  if (streak.len >= 4) return antiSize(lastSize);
+
+  if (detectSizeAlternating(results)) return antiSize(lastSize);
+
+  if (streak.len === 3) return antiSize(lastSize);
+
+  if (streak.len === 2) return antiSize(lastSize);
+
+  const last20 = results.slice(-20);
+  const bigCnt = last20.filter((r) => r.size === "Big").length;
+  const smallCnt = last20.length - bigCnt;
+  const diff = Math.abs(bigCnt - smallCnt);
+
+  if (diff >= 4) {
     return bigCnt < smallCnt ? "Big" : "Small";
   }
-  const lastSize = results[results.length - 1]!.size;
-  return lastSize === "Big" ? "Small" : "Big";
+
+  return antiSize(lastSize);
 }
 
 function bestNumberForColor(color: WingoColor, recentNums: number[]): number {
