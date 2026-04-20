@@ -1040,61 +1040,100 @@ bot.hears("📊 Stats", async (ctx) => {
       );
     }
 
-    const total = rows.length;
-    const wins = rows.filter((r) => r.won).length;
-    const losses = total - wins;
     const pct = (n: number, d: number) =>
-      d === 0 ? "0.0" : ((n / d) * 100).toFixed(1);
+      d === 0 ? "—" : `${((n / d) * 100).toFixed(1)}%`;
 
-    const lvl1 = rows.filter((r) => r.level === 1);
-    const lvl2 = rows.filter((r) => r.level === 2);
-    const lvl3 = rows.filter((r) => r.level === 3);
-    const lvl1Wins = lvl1.filter((r) => r.won).length;
-    const lvl2Wins = lvl2.filter((r) => r.won).length;
-    const lvl3Wins = lvl3.filter((r) => r.won).length;
+    // Helper: determine colour win from stored data
+    const isColorWin = (predColor: string | null, actualNum: number | null): boolean => {
+      if (!predColor || actualNum === null) return false;
+      if (actualNum === 0) return predColor === "Red" || predColor === "Violet";
+      if (actualNum === 5) return predColor === "Green" || predColor === "Violet";
+      return actualNum % 2 === 0 ? predColor === "Red" : predColor === "Green";
+    };
 
+    const total = rows.length;
+
+    // Size stats (won = size win)
+    const sizeWins = rows.filter((r) => r.won).length;
+    const sizeLosses = total - sizeWins;
+
+    // Colour stats (computed from stored numbers)
+    const colourWins = rows.filter((r) =>
+      isColorWin(r.predColor, r.actualNumber)
+    ).length;
+
+    // Per-level breakdown
+    const byLevel = [1, 2, 3, 4].map((lvl) => {
+      const lvlRows = rows.filter((r) => r.level === lvl);
+      const lvlSizeWins = lvlRows.filter((r) => r.won).length;
+      const lvlColourWins = lvlRows.filter((r) =>
+        isColorWin(r.predColor, r.actualNumber)
+      ).length;
+      return { lvl, total: lvlRows.length, sizeWins: lvlSizeWins, colourWins: lvlColourWins };
+    });
+
+    // Best size-win streak
     const sorted = [...rows].sort(
-      (a, b) =>
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
     );
     let curStreak = 0;
     let maxStreak = 0;
+    let curLoss = 0;
+    let maxLoss = 0;
     let curType: "win" | "loss" | null = null;
     for (const r of sorted) {
       const type = r.won ? "win" : "loss";
       if (type === curType) {
         curStreak++;
         if (type === "win" && curStreak > maxStreak) maxStreak = curStreak;
+        if (type === "loss" && curStreak > maxLoss) maxLoss = curStreak;
       } else {
         curStreak = 1;
         curType = type;
       }
     }
 
+    // P&L based on size wins
     let pnl = 0;
     for (const r of rows) {
       const bet = martingale(settings.baseBet, r.level);
       pnl += r.won ? settings.baseBet : -bet;
     }
 
-    const last10 = rows
-      .slice(-10)
-      .map((r) => (r.won ? "✅" : "❌"))
-      .join("");
+    // Last 10 icon strip (S=size win, C=colour win, ×=both lost)
+    const last10 = rows.slice(-10).map((r) => {
+      const sw = r.won;
+      const cw = isColorWin(r.predColor, r.actualNumber);
+      if (sw && cw) return "🏆";
+      if (sw) return "📏";
+      if (cw) return "🎨";
+      return "❌";
+    }).join("");
 
     const autoStatus = isAutoPollingEnabled(userId) ? "🟢 ON" : "🔴 OFF";
+
+    const lvlBadge = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"];
+    const lvlLines = byLevel
+      .filter((l) => l.total > 0)
+      .map(
+        (l) =>
+          `${lvlBadge[l.lvl - 1]} L${l.lvl}: 📏 Size ${pct(l.sizeWins, l.total)} (${l.sizeWins}/${l.total})  🎨 Colour ${pct(l.colourWins, l.total)}`
+      )
+      .join("\n");
 
     await ctx.reply(
       `📊 *Your Stats*\n` +
         `━━━━━━━━━━━━━━━━━━\n\n` +
-        `📋 Total: *${total}*  ✅ Win: *${wins}*  ❌ Loss: *${losses}*\n` +
-        `🏆 Overall Win Rate: *${pct(wins, total)}%*\n\n` +
-        `*Per Level:*\n` +
-        `1️⃣ Level 1: ${lvl1Wins}/${lvl1.length} (${pct(lvl1Wins, lvl1.length)}%)\n` +
-        `2️⃣ Level 2: ${lvl2Wins}/${lvl2.length} (${pct(lvl2Wins, lvl2.length)}%)\n` +
-        `3️⃣ Level 3: ${lvl3Wins}/${lvl3.length} (${pct(lvl3Wins, lvl3.length)}%)\n\n` +
-        `🔥 Best Win Streak: *${maxStreak}*\n` +
-        `📈 Last 10: ${last10}\n\n` +
+        `📋 Total rounds: *${total}*\n\n` +
+        `📏 *Size Accuracy* (win condition):\n` +
+        `  ✅ ${sizeWins} wins  ❌ ${sizeLosses} losses — *${pct(sizeWins, total)}*\n\n` +
+        `🎨 *Colour Accuracy* (bonus info):\n` +
+        `  ✅ ${colourWins} correct — *${pct(colourWins, total)}*\n\n` +
+        `📐 *Size Win Rate Per Level:*\n` +
+        `${lvlLines}\n\n` +
+        `🔥 Best Size Win Streak: *${maxStreak}*\n` +
+        `📈 Last 10: ${last10}\n` +
+        `  🏆 Both | 📏 Size only | 🎨 Colour only | ❌ Both lost\n\n` +
         `💰 *Est. P&L* (base ${settings.currency}${settings.baseBet}): ` +
         `*${pnl >= 0 ? "+" : ""}${settings.currency}${pnl}*\n\n` +
         `🤖 Auto Mode: ${autoStatus}`,
