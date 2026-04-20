@@ -10,6 +10,7 @@ import {
   predictLevel1,
   predictLevel2,
   predictLevel3,
+  predictLevel4,
   buildRecentResults,
 } from "./predictor.js";
 import {
@@ -160,16 +161,18 @@ function martingaleBlock(
   const b1 = martingale(baseBet, 1);
   const b2 = martingale(baseBet, 2);
   const b3 = martingale(baseBet, 3);
-  const totalRisk = b1 + b2 + b3;
+  const b4 = martingale(baseBet, 4);
+  const totalRisk = b1 + b2 + b3 + b4;
 
   const mark = (lvl: number) => (lvl === currentLevel ? "👉" : "  ");
 
   return (
-    `\n💰 *Martingale Bet Plan:*\n` +
+    `\n💰 *Martingale Bet Plan (Size Win):*\n` +
     `${mark(1)} 1️⃣ Level 1: *${currency}${b1}*\n` +
     `${mark(2)} 2️⃣ Level 2: *${currency}${b2}* _(if L1 loses)_\n` +
     `${mark(3)} 3️⃣ Level 3: *${currency}${b3}* _(if L2 loses)_\n` +
-    `💡 _Max risk: ${currency}${totalRisk} | Profit at any level: ${currency}${baseBet}_`
+    `${mark(4)} 4️⃣ Level 4: *${currency}${b4}* _(if L3 loses)_\n` +
+    `💡 _Max risk: ${currency}${totalRisk} | Profit on Size win: ${currency}${baseBet}_`
   );
 }
 
@@ -184,7 +187,7 @@ async function getUserState(userId: number): Promise<{
     .from(predictionsTable)
     .where(eq(predictionsTable.telegramUserId, userId))
     .orderBy(desc(predictionsTable.createdAt))
-    .limit(3);
+    .limit(4);
 
   if (recent.length === 0) {
     return {
@@ -215,7 +218,7 @@ async function getUserState(userId: number): Promise<{
     };
   }
 
-  const nextLevel = lastPred.level >= 3 ? 1 : lastPred.level + 1;
+  const nextLevel = lastPred.level >= 4 ? 1 : lastPred.level + 1;
   const cycleId = nextLevel === 1 ? crypto.randomUUID() : lastPred.cycleId;
   const cycleHistory = recent.filter((r) => r.cycleId === lastPred.cycleId);
 
@@ -267,13 +270,15 @@ function betAmountKeyboard(currency: string) {
 function levelBadge(level: number): string {
   if (level === 1) return "1️⃣ Level 1";
   if (level === 2) return "2️⃣ Level 2";
-  return "3️⃣ Level 3";
+  if (level === 3) return "3️⃣ Level 3";
+  return "4️⃣ Level 4";
 }
 
 function levelWarning(level: number): string {
   if (level === 1) return "";
-  if (level === 2) return "\n⚠️ _Level 1 lost — recovery bet (2×)_";
-  return "\n🚨 _Level 1 & 2 lost — final bet (4×)_";
+  if (level === 2) return "\n⚠️ _Level 1 size lost — recovery bet (2×)_";
+  if (level === 3) return "\n🚨 _L1 & L2 size lost — recovery bet (4×)_";
+  return "\n🔥 _L1, L2 & L3 size lost — FINAL recovery (8×)_";
 }
 
 // ── sendNextPrediction (1 prediction per minute round) ───────────────────────
@@ -310,10 +315,14 @@ export async function sendNextPrediction(
     const prev = cycleHistory.find((r) => r.level === 1);
     const prevColor = (prev?.actualColor ?? "Red") as WingoColor;
     pred = predictLevel2(recentResults, prevColor);
-  } else {
+  } else if (nextLevel === 3) {
     const prev = cycleHistory.find((r) => r.level === 2);
     const prevColor = (prev?.actualColor ?? "Red") as WingoColor;
     pred = predictLevel3(recentResults, prevColor);
+  } else {
+    const prev = cycleHistory.find((r) => r.level === 3);
+    const prevColor = (prev?.actualColor ?? "Red") as WingoColor;
+    pred = predictLevel4(recentResults, prevColor);
   }
 
   const period = generatePeriodNumber();
@@ -437,11 +446,12 @@ async function runAutoPollingLoop() {
       }
 
       const pred = pending[0]!;
-      const won = checkColorWin(pred.predColor as WingoColor, actualResult);
+      const colorWon = checkColorWin(pred.predColor as WingoColor, actualResult);
       const exactNum = pred.predNumber === actualNum;
       const sizeWon = pred.predSize
         ? (pred.predSize as WingoSize) === actualResult.size
         : false;
+      const won = sizeWon;
       const thisBet = martingale(userSettings.baseBet, pred.level);
 
       await db
@@ -455,16 +465,15 @@ async function runAutoPollingLoop() {
         })
         .where(eq(predictionsTable.id, pred.id));
 
-      const autoSizeBanner = sizeWon ? "✅ *SIZE WIN!*" : "❌ *SIZE LOSS*";
       const autoCombinedBanner =
-        won && sizeWon
-          ? "🏆🏆 *DOUBLE WIN!* (Colour + Size)"
-          : won
-            ? `🏆 *WIN!* — ${autoSizeBanner}`
-            : sizeWon
-              ? `✅ *SIZE WIN!* — ❌ *Colour Loss*`
+        sizeWon && colorWon
+          ? "🏆🏆 *DOUBLE WIN!* (Size + Colour)"
+          : sizeWon
+            ? "🏆 *SIZE WIN!*"
+            : colorWon
+              ? `✅ *COLOUR WIN* — ❌ *Size Lost* (advancing level...)`
               : "❌ *LOSS*";
-      const colorCheck = won
+      const colorCheck = colorWon
         ? `✅ *${pred.predColor}* colour was correct!`
         : `❌ *${pred.predColor}* colour was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
       const autoSizeIcon = actualResult.size === "Big" ? "🔼" : "🔽";
@@ -479,25 +488,25 @@ async function runAutoPollingLoop() {
         `━━━━━━━━━━━━━━━━━━\n\n` +
         `🎲 *Result:* \`${actualNum}\` ${colorEmoji(actualResult.color)} *${actualResult.color}* | ${autoSizeIcon} *${actualResult.size}*\n` +
         `🎯 *Prediction:* ${colorEmoji(pred.predColor as WingoColor)} *${pred.predColor}* | ${autoPredSizeIcon} *${pred.predSize ?? "—"}* #${pred.predNumber}\n` +
-        `${colorCheck}\n` +
-        `${sizeCheck}\n`;
+        `${sizeCheck}\n` +
+        `${colorCheck}\n`;
 
-      if (won && exactNum) msg += `🎯 *EXACT NUMBER HIT! Maximum payout!*\n`;
+      if (sizeWon && exactNum) msg += `🎯 *EXACT NUMBER HIT! Maximum payout!*\n`;
 
-      if (won) {
+      if (sizeWon) {
         msg +=
           `\n💰 *Bet:* ${userSettings.currency}${thisBet} → 💵 *Profit: +${userSettings.currency}${userSettings.baseBet}*\n` +
-          `🔄 *Cycle complete! Generating next prediction...*`;
-      } else if (pred.level < 3) {
+          `🔄 *Size Win! Cycle complete — back to Level 1.*`;
+      } else if (pred.level < 4) {
         const nextBet = martingale(userSettings.baseBet, pred.level + 1);
         msg +=
-          `\n💰 *Bet:* ${userSettings.currency}${thisBet} → ❌ *Lost*\n` +
+          `\n💰 *Bet:* ${userSettings.currency}${thisBet} → ❌ *Size Lost*\n` +
           `⬆️ *Move to ${levelBadge(pred.level + 1)} — Bet: ${userSettings.currency}${nextBet}*\n` +
           `_Generating recovery prediction..._`;
       } else {
         msg +=
-          `\n💰 *Bet:* ${userSettings.currency}${thisBet} → ❌ *Lost*\n` +
-          `🔄 *All 3 levels used — resetting. Generating next prediction..._*`;
+          `\n💰 *Bet:* ${userSettings.currency}${thisBet} → ❌ *Size Lost*\n` +
+          `🔄 *All 4 levels used — resetting to Level 1...*`;
       }
 
       await sendMsg(msg, { parse_mode: "Markdown", ...mainMenuKeyboard() });
@@ -567,11 +576,12 @@ async function handleResult(
   }
 
   const pred = pending[0]!;
-  const won = checkColorWin(pred.predColor as WingoColor, actualResult);
+  const colorWon = checkColorWin(pred.predColor as WingoColor, actualResult);
   const exactNum = pred.predNumber === actualNum;
   const sizeWon = pred.predSize
     ? (pred.predSize as WingoSize) === actualResult.size
     : false;
+  const won = sizeWon;
 
   await db
     .update(predictionsTable)
@@ -585,17 +595,15 @@ async function handleResult(
     .where(eq(predictionsTable.id, pred.id));
 
   const thisBet = martingale(settings.baseBet, pred.level);
-  const colorBanner = won ? "🏆 *COLOR WIN!*" : "❌ *COLOR LOSS*";
-  const sizeBanner = sizeWon ? "✅ *SIZE WIN!*" : "❌ *SIZE LOSS*";
   const combinedBanner =
-    won && sizeWon
-      ? "🏆🏆 *DOUBLE WIN!* (Colour + Size)"
-      : won
-        ? `🏆 *WIN!* — ${sizeBanner}`
-        : sizeWon
-          ? `✅ *SIZE WIN!* — ❌ *Colour Loss*`
+    sizeWon && colorWon
+      ? "🏆🏆 *DOUBLE WIN!* (Size + Colour)"
+      : sizeWon
+        ? "🏆 *SIZE WIN!*"
+        : colorWon
+          ? `✅ *COLOUR WIN* — ❌ *Size Lost* (advancing level...)`
           : "❌ *LOSS*";
-  const colorCheck = won
+  const colorCheck = colorWon
     ? `✅ *${pred.predColor}* colour was correct!`
     : `❌ *${pred.predColor}* colour was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
   const sizeIcon = actualResult.size === "Big" ? "🔼" : "🔽";
@@ -609,27 +617,27 @@ async function handleResult(
     `━━━━━━━━━━━━━━━━━━\n\n` +
     `🎲 *Result:* \`${actualNum}\` ${colorEmoji(actualResult.color)} *${actualResult.color}* | ${sizeIcon} *${actualResult.size}*\n` +
     `🎯 *Prediction:* ${colorEmoji(pred.predColor as WingoColor)} *${pred.predColor}* | ${predSizeIcon} *${pred.predSize ?? "—"}* #${pred.predNumber}\n` +
-    `${colorCheck}\n` +
-    `${sizeCheck}\n`;
+    `${sizeCheck}\n` +
+    `${colorCheck}\n`;
 
-  if (won && exactNum) {
+  if (sizeWon && exactNum) {
     msg += `🎯 *EXACT NUMBER HIT! Maximum payout!*\n`;
   }
 
-  if (won) {
+  if (sizeWon) {
     msg +=
       `\n💰 *Bet:* ${settings.currency}${thisBet} → 💵 *Profit: +${settings.currency}${settings.baseBet}*\n` +
-      `🔄 *Cycle complete! Generating Level 1 for next round...*`;
-  } else if (pred.level < 3) {
+      `🔄 *Size Win! Cycle complete — back to Level 1.*`;
+  } else if (pred.level < 4) {
     const nextBet = martingale(settings.baseBet, pred.level + 1);
     msg +=
-      `\n💰 *Bet:* ${settings.currency}${thisBet} → ❌ *Lost*\n` +
+      `\n💰 *Bet:* ${settings.currency}${thisBet} → ❌ *Size Lost*\n` +
       `⬆️ *Move to ${levelBadge(pred.level + 1)} — Generating recovery prediction...*\n` +
       `_Bet: ${settings.currency}${nextBet}_`;
   } else {
     msg +=
-      `\n💰 *Bet:* ${settings.currency}${thisBet} → ❌ *Lost*\n` +
-      `🔄 *All 3 levels used — resetting to Level 1...*`;
+      `\n💰 *Bet:* ${settings.currency}${thisBet} → ❌ *Size Lost*\n` +
+      `🔄 *All 4 levels used — resetting to Level 1...*`;
   }
 
   await replyFn(msg, { parse_mode: "Markdown", ...mainMenuKeyboard() });

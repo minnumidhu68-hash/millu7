@@ -283,6 +283,75 @@ export function predictLevel3(
   };
 }
 
+export function predictLevel4(
+  results: WingoResult[],
+  level3ActualColor: WingoColor
+): SinglePrediction {
+  const recentNums = results.map((r) => r.number);
+
+  // ── SIZE: primary win condition — aggressive analysis ───────────────────────
+  const last10 = results.slice(-10);
+  const bigCnt10 = last10.filter((r) => r.size === "Big").length;
+  const smallCnt10 = last10.length - bigCnt10;
+
+  const last40 = results.slice(-40);
+  const bigCnt40 = last40.filter((r) => r.size === "Big").length;
+  const smallCnt40 = last40.length - bigCnt40;
+
+  let size: WingoSize;
+  let sizeStrategy: string;
+
+  const sizeStreak = getSizeStreak(results);
+
+  if (sizeStreak && sizeStreak.len >= 3) {
+    size = sizeStreak.size === "Big" ? "Small" : "Big";
+    sizeStrategy = `${sizeStreak.len}× ${sizeStreak.size} streak — reversal (Level 4)`;
+  } else if (bigCnt10 >= 7) {
+    size = "Small";
+    sizeStrategy = `Big dominated last 10 (${bigCnt10}/10) — Small overdue`;
+  } else if (smallCnt10 >= 7) {
+    size = "Big";
+    sizeStrategy = `Small dominated last 10 (${smallCnt10}/10) — Big overdue`;
+  } else if (bigCnt40 > smallCnt40 + 5) {
+    size = "Small";
+    sizeStrategy = `Big heavy overall (${bigCnt40}B/${smallCnt40}S in 40) — Small likely`;
+  } else if (smallCnt40 > bigCnt40 + 5) {
+    size = "Big";
+    sizeStrategy = `Small heavy overall (${smallCnt40}S/${bigCnt40}B in 40) — Big likely`;
+  } else if (sizeStreak && sizeStreak.len >= 2) {
+    size = sizeStreak.size === "Big" ? "Small" : "Big";
+    sizeStrategy = `${sizeStreak.len}× ${sizeStreak.size} — reversal`;
+  } else {
+    const lastSize = results[results.length - 1]?.size ?? "Big";
+    size = lastSize === "Big" ? "Small" : "Big";
+    sizeStrategy = `Opposite of last result (final level)`;
+  }
+
+  // ── COLOUR: switch from Level 3 result ────────────────────────────────────
+  const streak = getCurrentStreak(results);
+  let color: WingoColor;
+  let colorStrategy: string;
+
+  if (streak && streak.length >= 4) {
+    color = antiColor(streak.color);
+    colorStrategy = `${streak.length}× ${streak.color} streak — strong switch`;
+  } else if (streak && streak.length >= 2 && streak.color === level3ActualColor) {
+    color = antiColor(level3ActualColor);
+    colorStrategy = `${level3ActualColor} repeating — forced switch at Level 4`;
+  } else {
+    color = level3ActualColor;
+    colorStrategy = `Follow Level 3 winner (${level3ActualColor})`;
+  }
+
+  return {
+    color,
+    size,
+    number: bestNumberForColor(color, recentNums),
+    confidence: "🔥 Maximum — Final Recovery Level",
+    strategy: `${colorStrategy} | Size: ${sizeStrategy}`,
+  };
+}
+
 export function buildRecentResults(cachedNumbers: number[]): WingoResult[] {
   return cachedNumbers.map((n) => getWingoResult(n));
 }

@@ -91,11 +91,12 @@ router.post("/webhook/result", async (req, res) => {
     }
 
     const pred = pending[0]!;
-    const won = checkColorWin(pred.predColor as any, actualResult);
+    const colorWon = checkColorWin(pred.predColor as any, actualResult);
     const exactNum = pred.predNumber === num;
     const sizeWon = pred.predSize
       ? (pred.predSize as WingoSize) === actualResult.size
       : false;
+    const won = sizeWon;
 
     await db
       .update(predictionsTable)
@@ -109,16 +110,15 @@ router.post("/webhook/result", async (req, res) => {
       .where(eq(predictionsTable.id, pred.id));
 
     const thisBet = martingale(settings.baseBet, pred.level);
-    const sizeBanner = sizeWon ? "✅ *SIZE WIN!*" : "❌ *SIZE LOSS*";
     const combinedBanner =
-      won && sizeWon
-        ? "🏆🏆 *DOUBLE WIN!* (Colour + Size)"
-        : won
-          ? `🏆 *WIN!* — ${sizeBanner}`
-          : sizeWon
-            ? `✅ *SIZE WIN!* — ❌ *Colour Loss*`
+      sizeWon && colorWon
+        ? "🏆🏆 *DOUBLE WIN!* (Size + Colour)"
+        : sizeWon
+          ? "🏆 *SIZE WIN!*"
+          : colorWon
+            ? `✅ *COLOUR WIN* — ❌ *Size Lost* (advancing level...)`
             : "❌ *LOSS*";
-    const colorCheck = won
+    const colorCheck = colorWon
       ? `✅ *${pred.predColor}* colour was correct!`
       : `❌ *${pred.predColor}* colour was wrong. Result: ${colorEmoji(actualResult.color)} *${actualResult.color}*`;
     const webhookSizeIcon = actualResult.size === "Big" ? "🔼" : "🔽";
@@ -133,25 +133,25 @@ router.post("/webhook/result", async (req, res) => {
       `━━━━━━━━━━━━━━━━━━\n\n` +
       `🎲 *Result:* \`${num}\` ${colorEmoji(actualResult.color)} *${actualResult.color}* | ${webhookSizeIcon} *${actualResult.size}*\n` +
       `🎯 *Prediction:* ${colorEmoji(pred.predColor as any)} *${pred.predColor}* | ${webhookPredSizeIcon} *${pred.predSize ?? "—"}* #${pred.predNumber}\n` +
-      `${colorCheck}\n` +
-      `${sizeCheck}\n`;
+      `${sizeCheck}\n` +
+      `${colorCheck}\n`;
 
-    if (won && exactNum) msg += `🎯 *EXACT NUMBER HIT! Maximum payout!*\n`;
+    if (sizeWon && exactNum) msg += `🎯 *EXACT NUMBER HIT! Maximum payout!*\n`;
 
-    if (won) {
+    if (sizeWon) {
       msg +=
         `\n💰 *Bet:* ${settings.currency}${thisBet} → 💵 *Profit: +${settings.currency}${settings.baseBet}*\n` +
-        `🔄 *Cycle complete! Generating next prediction...*`;
-    } else if (pred.level < 3) {
+        `🔄 *Size Win! Cycle complete — back to Level 1.*`;
+    } else if (pred.level < 4) {
       const nextBet = martingale(settings.baseBet, pred.level + 1);
       msg +=
-        `\n💰 *Bet:* ${settings.currency}${thisBet} → ❌ *Lost*\n` +
+        `\n💰 *Bet:* ${settings.currency}${thisBet} → ❌ *Size Lost*\n` +
         `⬆️ *Move to ${levelBadge(pred.level + 1)} — Bet: ${settings.currency}${nextBet}*\n` +
         `_Generating Level ${pred.level + 1} prediction..._`;
     } else {
       msg +=
-        `\n💰 *Bet:* ${settings.currency}${thisBet} → ❌ *Lost*\n` +
-        `🔄 *All 3 levels used — resetting. Generating next prediction...*`;
+        `\n💰 *Bet:* ${settings.currency}${thisBet} → ❌ *Size Lost*\n` +
+        `🔄 *All 4 levels used — resetting to Level 1...*`;
     }
 
     await sendMsg(msg, { parse_mode: "Markdown" });
